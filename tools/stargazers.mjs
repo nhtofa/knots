@@ -39,12 +39,13 @@ export function merge(tied, current, ownerId) {
 }
 
 // shortcut: fetches every page each run (100 stars a call); fetch only the newest pages past ~50k stars.
-async function stargazers(repo, token) {
+export async function stargazers(repo, token, request = fetch) {
   const stars = [];
   for (let page = 1; ; page++) {
-    const res = await fetch(
+    const res = await request(
       `https://api.github.com/repos/${repo}/stargazers?per_page=100&page=${page}`,
       {
+        signal: AbortSignal.timeout(15000),
         headers: {
           accept: "application/vnd.github.star+json",
           "x-github-api-version": "2022-11-28",
@@ -52,6 +53,10 @@ async function stargazers(repo, token) {
         },
       },
     );
+    if (res.status === 403 || res.status === 429) {
+      console.warn(`GitHub star refresh unavailable (HTTP ${res.status}); using the saved feed.`);
+      return null;
+    }
     if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
     const list = await res.json();
     for (const { starred_at, user } of list)
@@ -64,20 +69,46 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const repo = process.env.GITHUB_REPOSITORY;
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo))
     throw new Error("Set GITHUB_REPOSITORY to owner/repository");
-  const response = await fetch(`https://api.github.com/repos/${repo}`, {
-    headers: process.env.GITHUB_TOKEN
-      ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
-      : {},
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!response.ok) throw new Error(`Reading repository owner failed (HTTP ${response.status})`);
-  const ownerId = (await response.json()).owner?.id;
+  let ownerId = Number(process.env.GITHUB_REPOSITORY_OWNER_ID);
+  if (!ownerId) {
+    const response = await fetch(`https://api.github.com/repos/${repo}`, {
+      headers: process.env.GITHUB_TOKEN
+        ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
+        : {},
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error(`Reading repository owner failed (HTTP ${response.status})`);
+    ownerId = (await response.json()).owner?.id;
+  }
   if (!Number.isSafeInteger(ownerId) || ownerId < 1) throw new Error("Missing repository owner ID");
-  let tied = [];
+  let saved;
   try {
-    tied = decode(JSON.parse(readFileSync(FILE, "utf8")));
-  } catch {} // no file yet: start a fresh rope
-  const all = merge(tied, await stargazers(repo, process.env.GITHUB_TOKEN), ownerId);
+    const feed = JSON.parse(readFileSync(FILE, "utf8"));
+    if (feed.v !== 1 || !Number.isSafeInteger(feed.t0) || !Array.isArray(feed.s)) {
+      throw new Error("Invalid saved stargazer feed");
+    }
+    if (
+      !feed.s.every(
+        (row) =>
+          Array.isArray(row) &&
+          row.length === 3 &&
+          typeof row[0] === "string" &&
+          row[0].length > 0 &&
+          Number.isSafeInteger(row[1]) &&
+          row[1] > 0 &&
+          Number.isSafeInteger(row[2]) &&
+          row[2] >= 0,
+      )
+    ) {
+      throw new Error("Invalid entries in saved stargazer feed");
+    }
+    saved = decode(feed);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const current = await stargazers(repo, process.env.GITHUB_TOKEN);
+  if (!current && !saved) throw new Error("No saved stargazer feed is available");
+  const all = merge(saved ?? [], current ?? [], ownerId);
   writeFileSync(FILE, encode(all));
-  console.log(`${all.length} knots (${all.length - tied.length} new)`);
+  console.log(`${all.length} knots`);
 }
