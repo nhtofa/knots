@@ -1,13 +1,11 @@
 # Deploys the site to Cloudflare Pages (production) whenever a change lands on main.
-# Pull requests already pass CI before merge, so this only builds and uploads.
+# Scheduled builds refresh the public stargazer feed without giving star events deployment access.
 # Needs repository secrets CLOUDFLARE_API_TOKEN (Pages: Edit) and CLOUDFLARE_ACCOUNT_ID.
 name: Deploy
 
 on:
   push:
     branches: [main]
-  watch:
-    types: [started]
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
@@ -22,13 +20,16 @@ permissions:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
-          version: 12
+          version: 12.26.0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
