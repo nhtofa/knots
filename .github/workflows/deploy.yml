@@ -6,6 +6,10 @@ name: Deploy
 on:
   push:
     branches: [main]
+  watch:
+    types: [started]
+  schedule:
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 # Never cancel a deploy halfway; a newer push queues behind it.
@@ -17,22 +21,42 @@ permissions:
   contents: read
 
 jobs:
-  pages:
+  build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with:
           version: 12
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
-      - run: pnpm deploy:pages
+      - run: node tools/stargazers.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: pnpm build
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pages
+          path: build/client
+          include-hidden-files: true
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pages
+          path: site
+      - run: npm install --ignore-scripts --no-audit --no-fund wrangler@4.171.0
+      - run: ./node_modules/.bin/wrangler pages deploy site --branch main --project-name knots-made-easy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

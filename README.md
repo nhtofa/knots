@@ -39,7 +39,7 @@ The full catalog also includes the Zeppelin bend, poacher’s knot, daisy chain,
 
 ## The stargazer rope
 
-Every GitHub star ties a knot. Star the repo and your face joins the rope.
+Public stargazers appear on the rope. The site refreshes at build time and omits the repository owner. The image below is a snapshot.
 
 [![The stargazer rope](.github/stargazer-rope-5fb313cb.svg)](https://knots-made-easy.pages.dev/#stargazers)
 

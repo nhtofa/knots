@@ -33,4 +33,9 @@ describe("stargazer feed", () => {
       star("fresh", 3, "2026-10-06T00:00:00Z"),
     ]);
   });
+  it("excludes the repository owner from both old and new records across handle changes", () => {
+    const saved = [star("old-owner", 1, "2026-01-01"), star("other", 2, "2026-01-02")];
+    const fresh = [star("renamed-owner", 1, "2026-02-01")];
+    expect(merge(saved, fresh, 1)).toEqual([saved[1]]);
+  });
 });

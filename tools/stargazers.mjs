@@ -1,7 +1,7 @@
 // Writes public/stargazers.json from the repo's GitHub stargazers, in the compact feed the stargazer
 // rope reads: {"v":1,"t0":<first star, epoch s>,"s":[[login, user id, seconds since the previous star], …]}.
 // About 30 bytes a star. Knots stay once tied: someone who unstars keeps their knot and number.
-// Run by .github/workflows/stargazers.yml; locally: GITHUB_TOKEN=$(gh auth token) node tools/stargazers.mjs
+// Run by the Pages build; locally: GITHUB_TOKEN=$(gh auth token) node tools/stargazers.mjs
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -29,13 +29,13 @@ export function decode(feed) {
 }
 
 /** Everyone already on the rope plus the current stargazers, by user id: the first star's time, the latest login. */
-export function merge(tied, current) {
+export function merge(tied, current, ownerId) {
   const byId = new Map(tied.map((s) => [s.id, s]));
   for (const s of current) {
     const had = byId.get(s.id);
     byId.set(s.id, had ? { ...had, login: s.login } : s);
   }
-  return [...byId.values()];
+  return [...byId.values()].filter((star) => star.id !== ownerId);
 }
 
 // shortcut: fetches every page each run (100 stars a call); fetch only the newest pages past ~50k stars.
@@ -52,7 +52,7 @@ async function stargazers(repo, token) {
         },
       },
     );
-    if (!res.ok) throw new Error(`GitHub ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw new Error(`GitHub returned ${res.status}`);
     const list = await res.json();
     for (const { starred_at, user } of list)
       if (user) stars.push({ login: user.login, id: user.id, time: Date.parse(starred_at) });
@@ -61,12 +61,23 @@ async function stargazers(repo, token) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const repo = process.env.GITHUB_REPOSITORY ?? "behnamazimi/knots";
+  const repo = process.env.GITHUB_REPOSITORY;
+  if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo))
+    throw new Error("Set GITHUB_REPOSITORY to owner/repository");
+  const response = await fetch(`https://api.github.com/repos/${repo}`, {
+    headers: process.env.GITHUB_TOKEN
+      ? { authorization: `Bearer ${process.env.GITHUB_TOKEN}` }
+      : {},
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`Reading repository owner failed (HTTP ${response.status})`);
+  const ownerId = (await response.json()).owner?.id;
+  if (!Number.isSafeInteger(ownerId) || ownerId < 1) throw new Error("Missing repository owner ID");
   let tied = [];
   try {
     tied = decode(JSON.parse(readFileSync(FILE, "utf8")));
   } catch {} // no file yet: start a fresh rope
-  const all = merge(tied, await stargazers(repo, process.env.GITHUB_TOKEN));
+  const all = merge(tied, await stargazers(repo, process.env.GITHUB_TOKEN), ownerId);
   writeFileSync(FILE, encode(all));
   console.log(`${all.length} knots (${all.length - tied.length} new)`);
 }

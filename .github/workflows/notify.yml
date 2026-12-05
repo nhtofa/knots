@@ -21,7 +21,7 @@ jobs:
       && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
       && !startsWith(github.event.workflow_run.head_commit.message, 'Tie the latest stargazer knots')
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Build the message
         id: message
         env:
