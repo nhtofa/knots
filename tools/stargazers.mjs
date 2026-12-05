@@ -53,7 +53,7 @@ export async function stargazers(repo, token, request = fetch) {
         },
       },
     );
-    if (res.status === 403 || res.status === 429) {
+    if ((res.status === 401 && !token) || res.status === 403 || res.status === 429) {
       console.warn(`GitHub star refresh unavailable (HTTP ${res.status}); using the saved feed.`);
       return null;
     }

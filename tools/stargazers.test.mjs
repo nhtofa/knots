@@ -41,17 +41,20 @@ describe("stargazer feed", () => {
 });
 
 describe("stargazer refresh", () => {
-  it.each([403, 429])("keeps the saved snapshot on HTTP %s after a full page", async (status) => {
-    const page = Array.from({ length: 100 }, (_, id) => ({
-      starred_at: "2026-01-01T00:00:00Z",
-      user: { id, login: `user-${id}` },
-    }));
-    let calls = 0;
-    const request = async () =>
-      ++calls === 1 ? Response.json(page) : new Response(null, { status });
-    expect(await stargazers("owner/repo", "", request)).toBeNull();
-    expect(calls).toBe(2);
-  });
+  it.each([401, 403, 429])(
+    "keeps the saved snapshot on HTTP %s after a full page",
+    async (status) => {
+      const page = Array.from({ length: 100 }, (_, id) => ({
+        starred_at: "2026-01-01T00:00:00Z",
+        user: { id, login: `user-${id}` },
+      }));
+      let calls = 0;
+      const request = async () =>
+        ++calls === 1 ? Response.json(page) : new Response(null, { status });
+      expect(await stargazers("owner/repo", "", request)).toBeNull();
+      expect(calls).toBe(2);
+    },
+  );
 
   it("reads public stars without a token and surfaces unexpected HTTP errors", async () => {
     expect(
@@ -60,6 +63,9 @@ describe("stargazer refresh", () => {
         return Response.json([]);
       }),
     ).toEqual([]);
+    await expect(
+      stargazers("owner/repo", "test-only", async () => new Response(null, { status: 401 })),
+    ).rejects.toThrow("401");
     await expect(
       stargazers("owner/repo", "", async () => new Response(null, { status: 404 })),
     ).rejects.toThrow("404");
