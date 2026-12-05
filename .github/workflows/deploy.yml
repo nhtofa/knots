@@ -51,12 +51,47 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Check deployment configuration
+        id: config
+        env:
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
+          HAS_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "$HAS_ACCOUNT" ]; then
+            echo "Configure both Cloudflare deployment secrets." >&2
+            exit 1
+          fi
+          echo "enabled=$HAS_TOKEN" >> "$GITHUB_OUTPUT"
+          if [ "$HAS_TOKEN" = false ]; then
+            echo "Static site built. Cloudflare deployment is not configured." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - if: steps.config.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /package.json
+            /pnpm-lock.yaml
+            /pnpm-workspace.yaml
+      - if: steps.config.outputs.enabled == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+        with:
+          version: 12.26.0
+      - if: steps.config.outputs.enabled == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - if: steps.config.outputs.enabled == 'true'
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - if: steps.config.outputs.enabled == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: pages
           path: site
-      - run: npm install --ignore-scripts --no-audit --no-fund wrangler@4.171.0
-      - run: ./node_modules/.bin/wrangler pages deploy site --branch main --project-name knots-made-easy
+      - if: steps.config.outputs.enabled == 'true'
+        run: ./node_modules/.bin/wrangler pages deploy site --branch main --project-name knots-made-easy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
